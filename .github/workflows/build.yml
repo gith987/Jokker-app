@@ -27,9 +27,12 @@ jobs:
           rm -rf android
           flutter create . --platforms=android --org=com.example
 
-      - name: Configure Android Min SDK
+      - name: Patch Android Gradle Config
         run: |
           echo "flutter.minSdkVersion=21" >> android/local.properties
+          echo "flutter.targetSdkVersion=34" >> android/local.properties
+          echo "flutter.compileSdkVersion=34" >> android/local.properties
+          sed -i 's/compileSdk = .*/compileSdk = 34/' android/app/build.gradle || true
 
       - run: flutter build apk --debug
 
