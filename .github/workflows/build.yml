@@ -1,4 +1,3 @@
-
 name: Build APK
 
 on:
@@ -17,8 +16,8 @@ jobs:
       - run: flutter create . --platforms=android
       - run: |
           sed -i 's/minSdkVersion.*/minSdkVersion 21/' android/app/build.gradle
-          flutter build apk --debug
-
+          sed -i 's/flutter.minSdkVersion/21/g' android/app/build.gradle
+      - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
