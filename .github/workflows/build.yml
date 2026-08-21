@@ -9,12 +9,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+
       - run: flutter pub get
+
       - run: flutter create . --platforms=android
-      - run: flutter build apk --debug --min-sdk=21
+
+      - name: Force minSdkVersion 21
+        run: |
+          python3 -c "
+          path = 'android/app/build.gradle'
+          with open(path, 'r') as f:
+              content = f.read()
+          content = content.replace('flutter.minSdkVersion', '21')
+          with open(path, 'w') as f:
+              f.write(content)
+          "
+
+      - run: flutter build apk --debug
+
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
