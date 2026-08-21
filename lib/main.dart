@@ -1,4 +1,4 @@
-import 'dart:io';
+0import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:sqflite/sqflite.dart';
@@ -181,9 +181,10 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
               color: Colors.deepPurple.shade50,
               child: Padding(
                 padding: const EdgeInsets.all(12.0),
-                child: Row(
-                  mainAxisAlignment: MainAlignment.spaceBetween,
-                  children: [
+                        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+
                     Text(
                       'Tirages en base : $_totalCombinaisons',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
