@@ -14,10 +14,7 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter create . --platforms=android
-      - run: |
-          sed -i 's/minSdkVersion.*/minSdkVersion 21/' android/app/build.gradle
-          sed -i 's/flutter.minSdkVersion/21/g' android/app/build.gradle
-      - run: flutter build apk --debug
+      - run: flutter build apk --debug --min-sdk=21
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
