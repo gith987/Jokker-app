@@ -10,19 +10,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
       - run: flutter pub get
 
-      - run: flutter create . --platforms=android --org=com.example
+      - name: Recreate Android Project
+        run: |
+          rm -rf android
+          flutter create . --platforms=android --org=com.example
 
       - name: Configure Android Min SDK
         run: |
           echo "flutter.minSdkVersion=21" >> android/local.properties
-          echo "flutter.targetSdkVersion=34" >> android/local.properties
-          echo "flutter.compileSdkVersion=34" >> android/local.properties
 
       - run: flutter build apk --debug
 
