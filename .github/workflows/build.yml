@@ -18,16 +18,9 @@ jobs:
 
       - run: flutter create . --platforms=android
 
-      - name: Force minSdkVersion 21
+      - name: Force minSdkVersion in local.properties
         run: |
-          python3 -c "
-          path = 'android/app/build.gradle'
-          with open(path, 'r') as f:
-              content = f.read()
-          content = content.replace('flutter.minSdkVersion', '21')
-          with open(path, 'w') as f:
-              f.write(content)
-          "
+          echo "flutter.minSdkVersion=21" >> android/local.properties
 
       - run: flutter build apk --debug
 
