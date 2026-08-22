@@ -33,7 +33,6 @@ jobs:
           python3 -c "
           import os
 
-          # Définir compileSdk 36 sur TOUS les sous-modules (sqflite, file_picker, etc.)
           root_groovy = 'android/build.gradle'
           root_kts = 'android/build.gradle.kts'
           
@@ -62,7 +61,6 @@ jobs:
           }
           ''')
 
-          # Mettre compileSdk et targetSdk à 36 dans l'application
           app_gradle = 'android/app/build.gradle.kts'
           if os.path.exists(app_gradle):
               with open(app_gradle, 'r') as f:
@@ -74,11 +72,14 @@ jobs:
           "
           echo "android.suppressUnsupportedCompileSdk=36" >> android/gradle.properties
 
-      - name: Build APK
-        run: flutter build apk --debug
+      - name: Build APK via Gradle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/app/outputs/apk/debug/app-debug.apk
