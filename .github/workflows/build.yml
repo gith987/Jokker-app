@@ -16,7 +16,8 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
@@ -27,31 +28,16 @@ jobs:
           rm -rf android
           flutter create . --platforms=android --org=com.example
 
-      - name: Force SDK 36 on all modules
+      - name: Fix Kotlin Gradle Script
         run: |
           python3 -c "
-          import os
-
-          # Override pour l'app et TOUS les sous-projets (plugins) dans settings.gradle.kts
-          settings_file = 'android/settings.gradle.kts'
-          if os.path.exists(settings_file):
-              with open(settings_file, 'a') as f:
-                  f.write('''\n
-          gradle.beforeProject {
-              if (it.hasProperty(\"android\")) {
-                  val android = it.property(\"android\") as? com.android.build.gradle.BaseExtension
-                  android?.compileSdkVersion(36)
-              }
-          }
-          ''')
-
-          # Force compileSdk dans l'application principale
+          import os, re
           app_gradle = 'android/app/build.gradle.kts'
           if os.path.exists(app_gradle):
               with open(app_gradle, 'r') as f:
                   c = f.read()
-              c = c.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
-              c = c.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 36')
+              c = re.sub(r'compileSdk\s*=\s*.*', 'compileSdk = 36', c)
+              c = re.sub(r'targetSdk\s*=\s*.*', 'targetSdk = 36', c)
               with open(app_gradle, 'w') as f:
                   f.write(c)
           "
