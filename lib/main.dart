@@ -34,11 +34,9 @@ class JokkerHomePage extends StatefulWidget {
 
 class _JokkerHomePageState extends State<JokkerHomePage> {
   Database? _db;
-  int _totalCombinaisons = 0;
-
-  final TextEditingController _saisieController = TextEditingController();
-  List<Map<String, dynamic>> _resultatsComparaison = [];
-  bool _aCompare = false;
+  int _totalDraws = 0;
+  final TextEditingController _controller = TextEditingController();
+  String _resultText = 'Entrez un tirage et appuyez sur Comparer.';
 
   @override
   void initState() {
@@ -46,7 +44,6 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
     _initDatabase();
   }
 
-  // Initialisation de la base SQLite
   Future<void> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = p.join(dbPath, 'jokker.db');
@@ -54,114 +51,128 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
     _db = await openDatabase(
       path,
       version: 1,
-      onCreate: (db, version) {
-        return db.execute(
-          'CREATE TABLE combinaisons(id INTEGER PRIMARY KEY AUTOINCREMENT, chiffres TEXT)',
-        );
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE draws (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            numbers TEXT
+          )
+        ''');
       },
     );
-    _rafraichirCompteur();
+
+    _updateDrawCount();
   }
 
-  // Compter le nombre de tirages enregistrés
-  Future<void> _rafraichirCompteur() async {
+  Future<void> _updateDrawCount() async {
     if (_db == null) return;
     final count = Sqflite.firstIntValue(
-      await _db!.rawQuery('SELECT COUNT(*) FROM combinaisons'),
+      await _db!.rawQuery('SELECT COUNT(*) FROM draws'),
     );
     setState(() {
-      _totalCombinaisons = count ?? 0;
+      _totalDraws = count ?? 0;
     });
   }
 
-  // 1. Importer des combinaisons depuis un fichier TXT/CSV
-  Future<void> _importerFichier() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['txt', 'csv'],
+  Future<void> _importFile() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
     );
 
-    if (result != null && result.files.single.path != null && _db != null) {
-      File file = File(result.files.single.path!);
-      List<String> lignes = await file.readAsLines();
+    if (result != null && result.files.single.path != null) {
+      final file = File(result.files.single.path!);
+      final lines = await file.readAsLines();
 
-      Batch batch = _db!.batch();
-      for (String ligne in lignes) {
-        String propre = ligne.trim();
-        if (propre.isNotEmpty) {
-          batch.insert('combinaisons', {'chiffres': propre});
+      await _db?.transaction((txn) async {
+        await txn.delete('draws');
+        for (var line in lines) {
+          if (line.trim().isNotEmpty) {
+            await txn.insert('draws', {'numbers': line.trim()});
+          }
         }
-      }
-      await batch.commit(noResult: true);
-      await _rafraichirCompteur();
+      });
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${lignes.length} combinaisons importées avec succès !')),
-        );
-      }
+      await _updateDrawCount();
+      setState(() {
+        _resultText = 'Base mise à jour avec succès !';
+      });
     }
   }
 
-  // 2. Ajouter un nouveau tirage saisi au clavier dans la base
-  Future<void> _ajouterNouveauTirage() async {
-    String tirage = _saisieController.text.trim();
-    if (tirage.isEmpty) return;
-
-    if (_db != null) {
-      await _db!.insert('combinaisons', {'chiffres': tirage});
-      await _rafraichirCompteur();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nouveau tirage ajouté à la base !')),
-        );
-      }
-    }
-  }
-
-  // 3. Comparer la saisie clavier avec la base (minimum 3 chiffres en commun)
-  Future<void> _comparerAvecBase() async {
-    String saisie = _saisieController.text.trim();
-    if (saisie.isEmpty || _db == null) return;
-
-    // Découpage des chiffres saisis (séparés par espace ou virgule)
-    Set<String> chiffresSaisis = saisie
+  // Nettoyage intelligent de la saisie (espaces, tirets, virgules)
+  List<int> _parseNumbers(String input) {
+    final cleaned = input
+        .replaceAll('-', ' ')
         .replaceAll(',', ' ')
-        .split(RegExp(r'\s+'))
-        .where((e) => e.isNotEmpty)
-        .toSet();
+        .replaceAll(';', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
 
-    final List<Map<String, dynamic>> toutesCombis = await _db!.query('combinaisons');
-    List<Map<String, dynamic>> correspondances = [];
+    if (cleaned.isEmpty) return [];
 
-    for (var row in toutesCombis) {
-      String combiStr = row['chiffres'] as String;
-      Set<String> chiffresBase = combiStr
-          .replaceAll(',', ' ')
-          .split(RegExp(r'\s+'))
-          .where((e) => e.isNotEmpty)
-          .toSet();
+    return cleaned
+        .split(' ')
+        .map((e) => int.tryParse(e))
+        .whereType<int>()
+        .toList();
+  }
 
-      // Trouve l'intersection (chiffres communs)
-      Set<String> communs = chiffresSaisis.intersection(chiffresBase);
+  Future<void> _compareDraw() async {
+    if (_db == null) return;
 
-      // Règle : Ignorer si moins de 3 chiffres en commun
-      if (communs.length >= 3) {
-        correspondances.add({
-          'combinaison': combiStr,
-          'communs': communs.toList(),
-          'nbCommuns': communs.length,
-        });
-      }
+    final userNumbers = _parseNumbers(_controller.text);
+
+    if (userNumbers.length < 5) {
+      setState(() {
+        _resultText = 'Veuillez entrer au moins 5 numéros.';
+      });
+      return;
     }
 
-    // Trier pour afficher les meilleures correspondances en premier
-    correspondances.sort((a, b) => b['nbCommuns'].compareTo(a['nbCommuns']));
+    final List<Map<String, dynamic>> maps = await _db!.query('draws');
+    int matches3 = 0;
+    int matches4 = 0;
+    int matches5 = 0;
+
+    for (var row in maps) {
+      final dbNumbers = _parseNumbers(row['numbers'] as String);
+      final common = userNumbers.where((n) => dbNumbers.contains(n)).length;
+
+      if (common == 3) matches3++;
+      if (common == 4) matches4++;
+      if (common >= 5) matches5++;
+    }
 
     setState(() {
-      _resultatsComparaison = correspondances;
-      _aCompare = true;
+      if (matches3 == 0 && matches4 == 0 && matches5 == 0) {
+        _resultText = 'Aucune correspondance avec au moins 3 chiffres en commun.';
+      } else {
+        _resultText = 'Résultats de la comparaison :\n'
+            '• 3 numéros : $matches3 fois\n'
+            '• 4 numéros : $matches4 fois\n'
+            '• 5 numéros : $matches5 fois';
+      }
+    });
+  }
+
+  Future<void> _addDraw() async {
+    if (_db == null) return;
+
+    final userNumbers = _parseNumbers(_controller.text);
+    if (userNumbers.length < 5) {
+      setState(() {
+        _resultText = 'Veuillez entrer 5 numéros à ajouter.';
+      });
+      return;
+    }
+
+    final formattedText = userNumbers.join(' ');
+    await _db!.insert('draws', {'numbers': formattedText});
+    await _updateDrawCount();
+
+    setState(() {
+      _resultText = 'Tirage ajouté avec succès à la base !';
+      _controller.clear();
     });
   }
 
@@ -170,27 +181,27 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Jokker App'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+        backgroundColor: Colors.deepPurple.shade100,
       ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
-            // Statut de la base
             Card(
-              color: Colors.deepPurple.shade50,
               child: Padding(
-                padding: const EdgeInsets.all(12.0),
-                        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-
+                padding: const EdgeInsets.all(16.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     Text(
-                      'Tirages en base : $_totalCombinaisons',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      'Tirages en base : $_totalDraws',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     ElevatedButton.icon(
-                      onPressed: _importerFichier,
+                      onPressed: _importFile,
                       icon: const Icon(Icons.upload_file),
                       label: const Text('Importer File'),
                     ),
@@ -198,83 +209,47 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                 ),
               ),
             ),
-            const SizedBox(height: 15),
-
-            // Champ de saisie
+            const SizedBox(height: 20),
             TextField(
-              controller: _saisieController,
+              controller: _controller,
+              keyboardType: TextInputType.datetime,
               decoration: const InputDecoration(
-                labelText: 'Entrer un tirage (ex: 5 12 18 24 30)',
                 border: OutlineInputBorder(),
-                hintText: 'Séparer les chiffres par un espace ou une virgule',
+                labelText: 'Entrer un tirage (ex: 5 12 18 24 30)',
               ),
-              keyboardType: TextInputType.number,
             ),
-            const SizedBox(height: 12),
-
-            // Boutons d'action
+            const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _comparerAvecBase,
+                    onPressed: _compareDraw,
                     icon: const Icon(Icons.search),
                     label: const Text('Comparer'),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade100),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _ajouterNouveauTirage,
+                    onPressed: _addDraw,
                     icon: const Icon(Icons.add),
                     label: const Text('Ajouter à la base'),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.green.shade100),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green.shade100,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 15),
-
-            // Résultats de la comparaison
+            const SizedBox(height: 30),
             Expanded(
-              child: !_aCompare
-                  ? const Center(child: Text('Entrez un tirage et appuyez sur Comparer.'))
-                  : _resultatsComparaison.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Aucune correspondance avec au moins 3 chiffres en commun.',
-                            style: TextStyle(color: Colors.grey, fontSize: 16),
-                            textAlign: TextAlign.center,
-                          ),
-                        )
-                      : ListView.builder(
-                          itemCount: _resultatsComparaison.length,
-                          itemBuilder: (context, index) {
-                            final res = _resultatsComparaison[index];
-                            return Card(
-                              elevation: 2,
-                              margin: const EdgeInsets.symmetric(vertical: 6),
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: Colors.deepPurple,
-                                  child: Text(
-                                    '${res['nbCommuns']}',
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                                title: Text('Base: ${res['combinaison']}'),
-                                subtitle: Text(
-                                  'Chiffres coïncidents : ${res['communs'].join(', ')}',
-                                  style: const TextStyle(
-                                    color: Colors.green,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+              child: Center(
+                child: Text(
+                  _resultText,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
             ),
           ],
         ),
