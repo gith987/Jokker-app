@@ -23,19 +23,20 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Recreate Android Project with Groovy
+      - name: Recreate Android Project
         run: |
           rm -rf android
           flutter create . --platforms=android --org=com.example
 
-      - name: Apply Groovy Fixes for SDK and AAR Check
+      - name: Configure SDK 36 globally
         run: |
           python3 -c "
           import os
 
-          # Transformer le fichier racine en Groovy DSL
-          root_kts = 'android/build.gradle.kts'
+          # Définir compileSdk 36 sur TOUS les sous-modules (sqflite, file_picker, etc.)
           root_groovy = 'android/build.gradle'
+          root_kts = 'android/build.gradle.kts'
+          
           if os.path.exists(root_kts):
               os.remove(root_kts)
 
@@ -54,24 +55,24 @@ jobs:
               afterEvaluate { project ->
                   if (project.hasProperty('android')) {
                       project.android {
-                          compileSdkVersion 34
+                          compileSdkVersion 36
                       }
                   }
               }
           }
           ''')
 
-          # Fix compileSdk dans app/build.gradle.kts
+          # Mettre compileSdk et targetSdk à 36 dans l'application
           app_gradle = 'android/app/build.gradle.kts'
           if os.path.exists(app_gradle):
               with open(app_gradle, 'r') as f:
                   c = f.read()
-              c = c.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 34')
-              c = c.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 34')
+              c = c.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+              c = c.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 36')
               with open(app_gradle, 'w') as f:
                   f.write(c)
           "
-          echo "android.suppressUnsupportedCompileSdk=34" >> android/gradle.properties
+          echo "android.suppressUnsupportedCompileSdk=36" >> android/gradle.properties
 
       - name: Build APK
         run: flutter build apk --debug
