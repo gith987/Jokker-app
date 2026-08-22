@@ -27,16 +27,25 @@ jobs:
           rm -rf android
           flutter create . --platforms=android --org=com.example
 
-      - name: Fix Android SDK Versions
+      - name: Force SDK 34 globally
         run: |
-          sed -i 's/compileSdkVersion .*/compileSdkVersion 34/' android/app/build.gradle || true
-          sed -i 's/compileSdk = .*/compileSdk = 34/' android/app/build.gradle || true
-          sed -i 's/targetSdkVersion .*/targetSdkVersion 34/' android/app/build.gradle || true
-          sed -i 's/minSdkVersion .*/minSdkVersion 21/' android/app/build.gradle || true
+          cat << 'EOF' >> android/build.gradle.kts
+          subprojects {
+              afterEvaluate {
+                  if (project.hasProperty("android")) {
+                      val android = project.extensions.findByName("android") as? com.android.build.gradle.BaseExtension
+                      android?.compileSdkVersion(34)
+                  }
+              }
+          }
+          EOF
+          echo "android.suppressUnsupportedCompileSdk=34" >> android/gradle.properties
 
-      - run: flutter build apk --debug
+      - name: Build APK
+        run: flutter build apk --debug
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
