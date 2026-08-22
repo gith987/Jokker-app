@@ -27,18 +27,20 @@ jobs:
           rm -rf android
           flutter create . --platforms=android --org=com.example
 
-      - name: Force SDK 34 globally
+      - name: Force SDK 34 via Python
         run: |
-          cat << 'EOF' >> android/build.gradle.kts
-          subprojects {
-              afterEvaluate {
-                  if (project.hasProperty("android")) {
-                      val android = project.extensions.findByName("android") as? com.android.build.gradle.BaseExtension
-                      android?.compileSdkVersion(34)
-                  }
-              }
-          }
-          EOF
+          python3 -c "
+          import os, re
+          # Force compileSdk dans app/build.gradle.kts
+          app_gradle = 'android/app/build.gradle.kts'
+          if os.path.exists(app_gradle):
+              with open(app_gradle, 'r') as f:
+                  c = f.read()
+              c = re.sub(r'compileSdk\s*=\s*.*', 'compileSdk = 34', c)
+              c = re.sub(r'targetSdk\s*=\s*.*', 'targetSdk = 34', c)
+              with open(app_gradle, 'w') as f:
+                  f.write(c)
+          "
           echo "android.suppressUnsupportedCompileSdk=34" >> android/gradle.properties
 
       - name: Build APK
