@@ -59,7 +59,7 @@ class _HomePageState extends State<HomePage> {
   Database? _database;
   bool _isLoading = false;
 
-  final String opapGameId = '5104'; // Joker OPAP
+  final String opapGameId = '5104';
 
   @override
   void initState() {
@@ -88,7 +88,6 @@ class _HomePageState extends State<HomePage> {
     );
 
     await _chargerTiragesLocal();
-    _synchroniserOpap();
   }
 
   Future<void> _chargerTiragesLocal() async {
@@ -248,6 +247,8 @@ class _HomePageState extends State<HomePage> {
     }
 
     int id = DateTime.now().millisecondsSinceEpoch;
+    
+    // Sauvegarde physique dans le stockage du téléphone
     await _database!.insert('tirages', {
       'id': id,
       'numero_ordre': ordre ?? (baseTirages.length + 1),
@@ -258,9 +259,9 @@ class _HomePageState extends State<HomePage> {
       'n4': numeros[3],
       'n5': numeros[4],
       'joker': joker,
-    });
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
 
-    _chargerTiragesLocal();
+    await _chargerTiragesLocal();
     _numerosController.clear();
     _jokerController.clear();
     _ordreController.clear();
@@ -270,7 +271,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _supprimerTirage(int id) async {
     if (_database != null) {
       await _database!.delete('tirages', where: 'id = ?', whereArgs: [id]);
-      _chargerTiragesLocal();
+      await _chargerTiragesLocal();
     }
   }
 
@@ -278,7 +279,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Jokker App (OPAP Direct)'),
+        title: const Text('Jokker App'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
       body: SingleChildScrollView(
@@ -295,7 +296,7 @@ class _HomePageState extends State<HomePage> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Tirages en base : ${baseTirages.length}',
+                          'Tirages sauvegardés : ${baseTirages.length}',
                           style: const TextStyle(
                               fontSize: 15, fontWeight: FontWeight.bold),
                         ),
