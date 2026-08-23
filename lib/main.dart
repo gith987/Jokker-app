@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
 void main() {
   runApp(const MyApp());
@@ -50,13 +52,57 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController _ordreController = TextEditingController();
   final TextEditingController _dateController = TextEditingController();
 
-  List<Tirage> baseTirages = [
-    Tirage(id: 1, numeroOrdre: 3108, dateTirage: '22/08/2026', numeros: [12, 34, 26, 15, 18], joker: 5),
-    Tirage(id: 2, numeroOrdre: 3107, dateTirage: '20/08/2026', numeros: [5, 12, 18, 24, 30], joker: 2),
-    Tirage(id: 3, numeroOrdre: 3106, dateTirage: '18/08/2026', numeros: [1, 9, 14, 26, 33], joker: 8),
-  ];
-
+  List<Tirage> baseTirages = [];
   String _resultat = '';
+
+  Future<void> _importerFichier() async {
+    FilePickerResult? result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+    );
+
+    if (result != null && result.files.single.path != null) {
+      File file = File(result.files.single.path!);
+      List<String> lines = await file.readAsLines();
+
+      List<Tirage> nouveauxTirages = [];
+      int counter = 1;
+
+      for (String line in lines) {
+        String trimmed = line.trim();
+        if (trimmed.isEmpty) continue;
+
+        List<int> numbers = trimmed
+            .split(RegExp(r'[\s,;-]+'))
+            .map((e) => int.tryParse(e))
+            .whereType<int>()
+            .toList();
+
+        if (numbers.length >= 5) {
+          int jokerVal = numbers.length >= 6 ? numbers[5] : 0;
+          nouveauxTirages.add(
+            Tirage(
+              id: DateTime.now().microsecondsSinceEpoch + counter,
+              numeroOrdre: counter,
+              dateTirage: 'Importé',
+              numeros: numbers.sublist(0, 5),
+              joker: jokerVal,
+            ),
+          );
+          counter++;
+        }
+      }
+
+      setState(() {
+        baseTirages = nouveauxTirages;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${baseTirages.length} tirages importés avec succès !')),
+        );
+      }
+    }
+  }
 
   void _comparer() {
     String rawNumeros = _numerosController.text.trim();
@@ -132,9 +178,9 @@ class _HomePageState extends State<HomePage> {
       baseTirages.insert(
         0,
         Tirage(
-          id: DateTime.now().millisecondsSinceEpoch,
+          id: DateTime.now().microsecondsSinceEpoch,
           numeroOrdre: ordre ?? (baseTirages.length + 1),
-          dateTirage: date.isNotEmpty ? date : 'Non renseignée',
+          dateTirage: date.isNotEmpty ? date : 'Aujourd\'hui',
           numeros: numeros.sublist(0, 5),
           joker: joker,
         ),
@@ -165,34 +211,47 @@ class _HomePageState extends State<HomePage> {
             Card(
               elevation: 2,
               child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                padding: const EdgeInsets.all(12.0),
+                child: Column(
                   children: [
-                    Text(
-                      'Tirages en base : ${baseTirages.length}',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Tirages en base : ${baseTirages.length}',
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: _importerFichier,
+                          icon: const Icon(Icons.upload_file, size: 18),
+                          label: const Text('Importer File'),
+                        ),
+                      ],
                     ),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => DatabaseScreen(
-                              tirages: baseTirages,
-                              onDelete: (id) {
-                                setState(() {
-                                  baseTirages.removeWhere((t) => t.id == id);
-                                });
-                              },
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => DatabaseScreen(
+                                tirages: baseTirages,
+                                onDelete: (id) {
+                                  setState(() {
+                                    baseTirages.removeWhere((t) => t.id == id);
+                                  });
+                                },
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.storage),
-                      label: const Text('Base BDD'),
-                    )
+                          );
+                        },
+                        icon: const Icon(Icons.storage, size: 18),
+                        label: const Text('Voir Base BDD'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -305,11 +364,11 @@ class _DatabaseScreenState extends State<DatabaseScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Base de Données (${widget.tirages.length})'),
+        title: Text('Base BDD (${widget.tirages.length})'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
       body: widget.tirages.isEmpty
-          ? const Center(child: Text('Aucun tirage en base'))
+          ? const Center(child: Text('Aucun tirage dans la base'))
           : ListView.builder(
               itemCount: widget.tirages.length,
               itemBuilder: (context, index) {
