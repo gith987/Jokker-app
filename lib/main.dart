@@ -99,7 +99,6 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
     }
   }
 
-  // Nettoyage intelligent de la saisie (espaces, tirets, virgules)
   List<int> _parseNumbers(String input) {
     final cleaned = input
         .replaceAll('-', ' ')
@@ -124,7 +123,7 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
 
     if (userNumbers.length < 5) {
       setState(() {
-        _resultText = 'Veuillez entrer au moins 5 numéros.';
+        _resultText = 'Veuillez entrer au moins 5 numéros séparés par des espaces.';
       });
       return;
     }
@@ -183,27 +182,28 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
         title: const Text('Jokker App'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16.0),
+                padding: const EdgeInsets.all(12.0),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Tirages en base : $_totalDraws',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        'Tirages en base : $_totalDraws',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     ElevatedButton.icon(
                       onPressed: _importFile,
-                      icon: const Icon(Icons.upload_file),
-                      label: const Text('Importer File'),
+                      icon: const Icon(Icons.upload_file, size: 18),
+                      label: const Text('Importer File', style: TextStyle(fontSize: 13)),
                     ),
                   ],
                 ),
@@ -212,7 +212,7 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
             const SizedBox(height: 20),
             TextField(
               controller: _controller,
-              keyboardType: TextInputType.datetime,
+              keyboardType: TextInputType.text, // Clavier complet avec barre d'espace
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 labelText: 'Entrer un tirage (ex: 5 12 18 24 30)',
@@ -233,7 +233,7 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                   child: ElevatedButton.icon(
                     onPressed: _addDraw,
                     icon: const Icon(Icons.add),
-                    label: const Text('Ajouter à la base'),
+                    label: const Text('Ajouter'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.green.shade100,
                     ),
@@ -242,14 +242,10 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
               ],
             ),
             const SizedBox(height: 30),
-            Expanded(
-              child: Center(
-                child: Text(
-                  _resultText,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 16),
-                ),
-              ),
+            Text(
+              _resultText,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16),
             ),
           ],
         ),
