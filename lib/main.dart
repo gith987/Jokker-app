@@ -38,6 +38,7 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
   List<Map<String, dynamic>> _drawsList = [];
   final TextEditingController _controller = TextEditingController();
   String _resultText = 'Entrez un tirage et appuyez sur Comparer.';
+  bool _showBase = false; // Contrôle l'affichage de la base
 
   @override
   void initState() {
@@ -263,45 +264,69 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            // Bouton pour afficher/masquer la base
+            OutlinedButton.icon(
+              onPressed: () {
+                setState(() {
+                  _showBase = !_showBase;
+                });
+              },
+              icon: Icon(_showBase ? Icons.visibility_off : Icons.list),
+              label: Text(_showBase ? 'Masquer Base' : 'Afficher Base'),
+            ),
+            const SizedBox(height: 12),
             Text(
               _resultText,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
             ),
-            const Divider(height: 30),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Base de données des tirages :',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            if (_showBase) ...[
+              const Divider(height: 25),
+              Expanded(
+                child: _drawsList.isEmpty
+                    ? const Center(child: Text('Aucun tirage en base.'))
+                    : ListView.builder(
+                        itemCount: _drawsList.length,
+                        itemBuilder: (context, index) {
+                          final item = _drawsList[index];
+                          final id = item['id'];
+                          final displayIndex = _totalDraws - index;
+
+                          return Card(
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            child: ListTile(
+                              dense: true,
+                              leading: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.deepPurple.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '#$displayIndex',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.deepPurple,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                item['numbers'] ?? '',
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                              ),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.delete, color: Colors.redAccent, size: 20),
+                                onPressed: () => _deleteDraw(id as int),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _drawsList.isEmpty
-                  ? const Center(child: Text('Aucun tirage en base.'))
-                  : ListView.builder(
-                      itemCount: _drawsList.length,
-                      itemBuilder: (context, index) {
-                        final item = _drawsList[index];
-                        return Card(
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          child: ListTile(
-                            dense: true,
-                            title: Text(
-                              item['numbers'] ?? '',
-                              style: const TextStyle(fontSize: 14),
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete, color: Colors.redAccent, size: 20),
-                              onPressed: () => _deleteDraw(item['id'] as int),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
+            ] else
+              const Spacer(),
           ],
         ),
       ),
