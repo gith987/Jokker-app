@@ -1,6 +1,8 @@
-import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart';
 
 void main() {
   runApp(const MyApp());
@@ -54,53 +56,146 @@ class _HomePageState extends State<HomePage> {
 
   List<Tirage> baseTirages = [];
   String _resultat = '';
+  Database? _database;
+  bool _isLoading = false;
 
-  Future<void> _importerFichier() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
-      type: FileType.any,
+  // Code jeu OPAP Joker = 5104 (Lotto = 1108)
+  final String opapGameId = '5104'; 
+
+  @override
+  void initState() {
+    super.initState();
+    _initDatabase();
+  }
+
+  Future<void> _initDatabase() async {
+    String databasesPath = await getDatabasesPath();
+    String path = join(databasesPath, 'jokker_opap.db');
+
+    _database = await openDatabase(
+      path,
+      version: 1,
+      onCreate: (Database db, int version) async {
+        await db.execute('''
+          CREATE TABLE tirages (
+            id INTEGER PRIMARY KEY,
+            numero_ordre INTEGER,
+            date_tirage TEXT,
+            n1 INTEGER, n2 INTEGER, n3 INTEGER, n4 INTEGER, n5 INTEGER,
+            joker INTEGER
+          )
+        ''');
+      },
     );
+    _chargerTiragesLocal();
+  }
 
-    if (result != null && result.files.single.path != null) {
-      File file = File(result.files.single.path!);
-      List<String> lines = await file.readAsLines();
+  Future<void> _chargerTiragesLocal() async {
+    if (_database == null) return;
+    final List<Map<String, dynamic>> maps =
+        await _database!.query('tirages', orderBy: 'numero_ordre DESC');
 
-      List<Tirage> nouveauxTirages = [];
-      int counter = 1;
+    setState(() {
+      baseTirages = maps.map((map) {
+        return Tirage(
+          id: map['id'],
+          numeroOrdre: map['numero_ordre'],
+          dateTirage: map['date_tirage'] ?? '',
+          numeros: [
+            map['n1'] ?? 0,
+            map['n2'] ?? 0,
+            map['n3'] ?? 0,
+            map['n4'] ?? 0,
+            map['n5'] ?? 0,
+          ],
+          joker: map['joker'] ?? 0,
+        );
+      }).toList();
+    });
+  }
 
-      for (String line in lines) {
-        String trimmed = line.trim();
-        if (trimmed.isEmpty) continue;
+  // Téléchargement direct depuis l'API OPAP
+  Future<void> _synchroniserOpap() async {
+    setState(() {
+      _isLoading = true;
+    });
 
-        List<int> numbers = trimmed
-            .split(RegExp(r'[\s,;-]+'))
-            .map((e) => int.tryParse(e))
-            .whereType<int>()
-            .toList();
+    try {
+      // Récupération des 3180 derniers tirages
+      final url = Uri.parse('https://api.opap.gr/draws/v3.0/$opapGameId/last-page/get-draws/3180');
+      final response = await http.get(url);
 
-        if (numbers.length >= 5) {
-          int jokerVal = numbers.length >= 6 ? numbers[5] : 0;
-          nouveauxTirages.add(
-            Tirage(
-              id: DateTime.now().microsecondsSinceEpoch + counter,
-              numeroOrdre: counter,
-              dateTirage: 'Importé',
-              numeros: numbers.sublist(0, 5),
-              joker: jokerVal,
-            ),
-          );
-          counter++;
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final List draws = data['content'] ?? data ?? [];
+
+        int ajoutes = 0;
+        Batch batch = _database!.batch();
+
+        for (var draw in draws) {
+          int drawId = draw['drawId'] ?? 0;
+          int drawNo = draw['drawNo'] ?? drawId;
+
+          // Conversion timestamp date
+          int drawTime = draw['drawTime'] ?? 0;
+          String formattedDate = 'Aujourd\'hui';
+          if (drawTime > 0) {
+            DateTime dt = DateTime.fromMillisecondsSinceEpoch(drawTime);
+            formattedDate = "${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}";
+          }
+
+          // Numéros gagnants
+          List winningList = draw['winningNumbers']['list'] ?? [];
+          List bonusList = draw['winningNumbers']['bonus'] ?? [];
+
+          if (winningList.length >= 5) {
+            int n1 = winningList[0];
+            int n2 = winningList[1];
+            int n3 = winningList[2];
+            int n4 = winningList[3];
+            int n5 = winningList[4];
+            int joker = bonusList.isNotEmpty ? bonusList[0] : 0;
+
+            batch.insert(
+              'tirages',
+              {
+                'id': drawId,
+                'numero_ordre': drawNo,
+                'date_tirage': formattedDate,
+                'n1': n1,
+                'n2': n2,
+                'n3': n3,
+                'n4': n4,
+                'n5': n5,
+                'joker': joker,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+            ajoutes++;
+          }
         }
+
+        await batch.commit(noResult: true);
+        await _chargerTiragesLocal();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('OPAP Synchronisé : $ajoutes tirages mis à jour !')),
+          );
+        }
+      } else {
+        throw Exception('Erreur serveur OPAP: ${response.statusCode}');
       }
-
-      setState(() {
-        baseTirages = nouveauxTirages;
-      });
-
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${baseTirages.length} tirages importés avec succès !')),
+          SnackBar(content: Text('Erreur de connexion OPAP : $e')),
         );
       }
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
     }
   }
 
@@ -153,7 +248,7 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _ajouterTirage() {
+  Future<void> _ajouterTirageManuel() async {
     String rawNumeros = _numerosController.text.trim();
     String rawJoker = _jokerController.text.trim();
     int? ordre = int.tryParse(_ordreController.text.trim());
@@ -174,34 +269,38 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    setState(() {
-      baseTirages.insert(
-        0,
-        Tirage(
-          id: DateTime.now().microsecondsSinceEpoch,
-          numeroOrdre: ordre ?? (baseTirages.length + 1),
-          dateTirage: date.isNotEmpty ? date : 'Aujourd\'hui',
-          numeros: numeros.sublist(0, 5),
-          joker: joker,
-        ),
-      );
+    int id = DateTime.now().millisecondsSinceEpoch;
+    await _database!.insert('tirages', {
+      'id': id,
+      'numero_ordre': ordre ?? (baseTirages.length + 1),
+      'date_tirage': date.isNotEmpty ? date : 'Saisie manuelle',
+      'n1': numeros[0],
+      'n2': numeros[1],
+      'n3': numeros[2],
+      'n4': numeros[3],
+      'n5': numeros[4],
+      'joker': joker,
     });
 
+    _chargerTiragesLocal();
     _numerosController.clear();
     _jokerController.clear();
     _ordreController.clear();
     _dateController.clear();
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Tirage ajouté à la base !')),
-    );
+  Future<void> _supprimerTirage(int id) async {
+    if (_database != null) {
+      await _database!.delete('tirages', where: 'id = ?', whereArgs: [id]);
+      _chargerTiragesLocal();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Jokker App'),
+        title: const Text('Jokker App (OPAP Direct)'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
       body: SingleChildScrollView(
@@ -223,9 +322,15 @@ class _HomePageState extends State<HomePage> {
                               fontSize: 15, fontWeight: FontWeight.bold),
                         ),
                         ElevatedButton.icon(
-                          onPressed: _importerFichier,
-                          icon: const Icon(Icons.upload_file, size: 18),
-                          label: const Text('Importer File'),
+                          onPressed: _isLoading ? null : _synchroniserOpap,
+                          icon: _isLoading
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.sync, size: 18),
+                          label: Text(_isLoading ? 'Chargement...' : 'Sync OPAP'),
                         ),
                       ],
                     ),
@@ -239,11 +344,7 @@ class _HomePageState extends State<HomePage> {
                             MaterialPageRoute(
                               builder: (context) => DatabaseScreen(
                                 tirages: baseTirages,
-                                onDelete: (id) {
-                                  setState(() {
-                                    baseTirages.removeWhere((t) => t.id == id);
-                                  });
-                                },
+                                onDelete: _supprimerTirage,
                               ),
                             ),
                           );
@@ -315,7 +416,7 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _ajouterTirage,
+                    onPressed: _ajouterTirageManuel,
                     icon: const Icon(Icons.add),
                     label: const Text('Ajouter'),
                     style: ElevatedButton.styleFrom(
@@ -364,11 +465,11 @@ class _DatabaseScreenState extends State<DatabaseScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Base BDD (${widget.tirages.length})'),
+        title: Text('Base OPAP (${widget.tirages.length})'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
       body: widget.tirages.isEmpty
-          ? const Center(child: Text('Aucun tirage dans la base'))
+          ? const Center(child: Text('Aucun tirage en base. Cliquez sur Sync OPAP.'))
           : ListView.builder(
               itemCount: widget.tirages.length,
               itemBuilder: (context, index) {
@@ -380,12 +481,12 @@ class _DatabaseScreenState extends State<DatabaseScreen> {
                     leading: CircleAvatar(
                       backgroundColor: Colors.deepPurple.shade50,
                       child: Text(
-                        item.numeroOrdre != null ? '#${item.numeroOrdre}' : '${index + 1}',
+                        '#${item.numeroOrdre}',
                         style: const TextStyle(fontSize: 11),
                       ),
                     ),
                     title: Text(
-                      '${item.numeros.join(" - ")}  [Joker: ${item.joker}]',
+                      '${item.numeros.join(" - ")}   [Joker: ${item.joker}]',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     subtitle: Text('Date: ${item.dateTirage}'),
@@ -394,7 +495,9 @@ class _DatabaseScreenState extends State<DatabaseScreen> {
                       onPressed: () {
                         if (item.id != null) {
                           widget.onDelete(item.id!);
-                          setState(() {});
+                          setState(() {
+                            widget.tirages.removeAt(index);
+                          });
                         }
                       },
                     ),
