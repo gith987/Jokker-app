@@ -1,11 +1,23 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart' as p;
 
 void main() {
   runApp(const MyApp());
+}
+
+class Tirage {
+  final int? id;
+  final int? numeroOrdre;
+  final String dateTirage;
+  final List<int> numeros;
+  final int joker;
+
+  Tirage({
+    this.id,
+    this.numeroOrdre,
+    required this.dateTirage,
+    required this.numeros,
+    required this.joker,
+  });
 }
 
 class MyApp extends StatelessWidget {
@@ -14,188 +26,129 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
       title: 'Jokker App',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const JokkerHomePage(),
+      home: const HomePage(),
     );
   }
 }
 
-class JokkerHomePage extends StatefulWidget {
-  const JokkerHomePage({super.key});
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
 
   @override
-  State<JokkerHomePage> createState() => _JokkerHomePageState();
+  State<HomePage> createState() => _HomePageState();
 }
 
-class _JokkerHomePageState extends State<JokkerHomePage> {
-  Database? _db;
-  int _totalDraws = 0;
-  List<Map<String, dynamic>> _drawsList = [];
-  final TextEditingController _controller = TextEditingController();
-  String _resultText = 'Entrez un tirage et appuyez sur Comparer.';
-  bool _showBase = false; // Contrôle l'affichage de la base
+class _HomePageState extends State<HomePage> {
+  final TextEditingController _numerosController = TextEditingController();
+  final TextEditingController _jokerController = TextEditingController();
+  final TextEditingController _ordreController = TextEditingController();
+  final TextEditingController _dateController = TextEditingController();
 
-  @override
-  void initState() {
-    super.initState();
-    _initDatabase();
-  }
+  List<Tirage> baseTirages = [
+    Tirage(id: 1, numeroOrdre: 3108, dateTirage: '22/08/2026', numeros: [12, 34, 26, 15, 18], joker: 5),
+    Tirage(id: 2, numeroOrdre: 3107, dateTirage: '20/08/2026', numeros: [5, 12, 18, 24, 30], joker: 2),
+    Tirage(id: 3, numeroOrdre: 3106, dateTirage: '18/08/2026', numeros: [1, 9, 14, 26, 33], joker: 8),
+  ];
 
-  Future<void> _initDatabase() async {
-    final dbPath = await getDatabasesPath();
-    final path = p.join(dbPath, 'jokker.db');
+  String _resultat = '';
 
-    _db = await openDatabase(
-      path,
-      version: 1,
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE draws (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            numbers TEXT
-          )
-        ''');
-      },
-    );
+  void _comparer() {
+    String rawNumeros = _numerosController.text.trim();
+    String rawJoker = _jokerController.text.trim();
 
-    _refreshData();
-  }
+    if (rawNumeros.isEmpty) return;
 
-  Future<void> _refreshData() async {
-    if (_db == null) return;
-    final list = await _db!.query('draws', orderBy: 'id DESC');
-    setState(() {
-      _drawsList = list;
-      _totalDraws = list.length;
-    });
-  }
-
-  Future<void> _importFile() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.any);
-
-    if (result != null && result.files.single.path != null) {
-      final file = File(result.files.single.path!);
-      final lines = await file.readAsLines();
-
-      await _db?.transaction((txn) async {
-        await txn.delete('draws');
-        for (var line in lines) {
-          if (line.trim().isNotEmpty) {
-            await txn.insert('draws', {'numbers': line.trim()});
-          }
-        }
-      });
-
-      await _refreshData();
-      setState(() {
-        _resultText = 'Base importée avec succès !';
-      });
-    }
-  }
-
-  List<int> _parseNumbers(String input) {
-    final cleaned = input
-        .replaceAll('+', ' ')
-        .replaceAll('-', ' ')
-        .replaceAll(',', ' ')
-        .replaceAll(';', ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-
-    if (cleaned.isEmpty) return [];
-
-    return cleaned
-        .split(' ')
+    List<int> saisie = rawNumeros
+        .split(RegExp(r'[\s,]+'))
         .map((e) => int.tryParse(e))
         .whereType<int>()
         .toList();
-  }
 
-  Future<void> _compareDraw() async {
-    if (_db == null) return;
+    int? jokerSaisi = int.tryParse(rawJoker);
 
-    final userNumbers = _parseNumbers(_controller.text);
-
-    if (userNumbers.length < 5) {
-      setState(() {
-        _resultText = 'Veuillez entrer au moins 5 numéros (+ 1 Joker optionnel).';
-      });
+    if (saisie.length < 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Veuillez entrer au moins 5 numéros')),
+      );
       return;
     }
 
-    final mainUserNumbers = userNumbers.sublist(0, 5);
-    final userJoker = userNumbers.length >= 6 ? userNumbers[5] : null;
+    int count3 = 0;
+    int count4 = 0;
+    int count5 = 0;
+    int count6WithJoker = 0;
 
-    int matches3 = 0;
-    int matches4 = 0;
-    int matches5 = 0;
-    int jokerMatches = 0;
+    for (var t in baseTirages) {
+      int matches = t.numeros.where((n) => saisie.contains(n)).length;
+      bool jokerMatch = (jokerSaisi != null && t.joker == jokerSaisi);
 
-    for (var row in _drawsList) {
-      final dbNumbers = _parseNumbers(row['numbers'] as String);
-      if (dbNumbers.length < 5) continue;
-
-      final dbMain = dbNumbers.sublist(0, 5);
-      final common = mainUserNumbers.where((n) => dbMain.contains(n)).length;
-
-      if (common == 3) matches3++;
-      if (common == 4) matches4++;
-      if (common >= 5) matches5++;
-
-      if (userJoker != null && dbNumbers.length >= 6) {
-        if (dbNumbers[5] == userJoker && common >= 3) {
-          jokerMatches++;
-        }
+      if (matches == 5 && jokerMatch) {
+        count6WithJoker++;
+      } else if (matches == 5) {
+        count5++;
+      } else if (matches == 4) {
+        count4++;
+      } else if (matches == 3) {
+        count3++;
       }
     }
 
     setState(() {
-      String jokerInfo = userJoker != null
-          ? '\n• Joker ($userJoker) trouvé avec 3+ numéros : $jokerMatches fois'
-          : '';
-
-      if (matches3 == 0 && matches4 == 0 && matches5 == 0) {
-        _resultText = 'Aucune correspondance avec au moins 3 chiffres en commun.';
-      } else {
-        _resultText = 'Résultats de la comparaison :\n'
-            '• 3 numéros : $matches3 fois\n'
-            '• 4 numéros : $matches4 fois\n'
-            '• 5 numéros : $matches5 fois'
-            '$jokerInfo';
-      }
+      _resultat = '• 3 numéros : $count3 fois\n'
+          '• 4 numéros : $count4 fois\n'
+          '• 5 numéros : $count5 fois\n'
+          '• 5 numéros + Joker (6 chiffres) : $count6WithJoker fois';
     });
   }
 
-  Future<void> _addDraw() async {
-    if (_db == null) return;
+  void _ajouterTirage() {
+    String rawNumeros = _numerosController.text.trim();
+    String rawJoker = _jokerController.text.trim();
+    int? ordre = int.tryParse(_ordreController.text.trim());
+    String date = _dateController.text.trim();
 
-    final userNumbers = _parseNumbers(_controller.text);
-    if (userNumbers.length < 5) {
-      setState(() {
-        _resultText = 'Veuillez entrer au moins 5 numéros à ajouter.';
-      });
+    List<int> numeros = rawNumeros
+        .split(RegExp(r'[\s,]+'))
+        .map((e) => int.tryParse(e))
+        .whereType<int>()
+        .toList();
+
+    int joker = int.tryParse(rawJoker) ?? 0;
+
+    if (numeros.length < 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Entrez 5 numéros pour ajouter un tirage')),
+      );
       return;
     }
 
-    final formattedText = userNumbers.join(' ');
-    await _db!.insert('draws', {'numbers': formattedText});
-    await _refreshData();
-
     setState(() {
-      _resultText = 'Tirage ajouté directement à la base !';
-      _controller.clear();
+      baseTirages.insert(
+        0,
+        Tirage(
+          id: DateTime.now().millisecondsSinceEpoch,
+          numeroOrdre: ordre ?? (baseTirages.length + 1),
+          dateTirage: date.isNotEmpty ? date : 'Non renseignée',
+          numeros: numeros.sublist(0, 5),
+          joker: joker,
+        ),
+      );
     });
-  }
 
-  Future<void> _deleteDraw(int id) async {
-    if (_db == null) return;
-    await _db!.delete('draws', where: 'id = ?', whereArgs: [id]);
-    await _refreshData();
+    _numerosController.clear();
+    _jokerController.clear();
+    _ordreController.clear();
+    _dateController.clear();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Tirage ajouté à la base !')),
+    );
   }
 
   @override
@@ -205,58 +158,107 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
         title: const Text('Jokker App'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
             Card(
+              elevation: 2,
               child: Padding(
-                padding: const EdgeInsets.all(12.0),
+                padding: const EdgeInsets.all(16.0),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Tirages en base : $_totalDraws',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                    Text(
+                      'Tirages en base : ${baseTirages.length}',
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     ElevatedButton.icon(
-                      onPressed: _importFile,
-                      icon: const Icon(Icons.upload_file, size: 18),
-                      label: const Text('Importer File', style: TextStyle(fontSize: 13)),
-                    ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => DatabaseScreen(
+                              tirages: baseTirages,
+                              onDelete: (id) {
+                                setState(() {
+                                  baseTirages.removeWhere((t) => t.id == id);
+                                });
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.storage),
+                      label: const Text('Base BDD'),
+                    )
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              keyboardType: TextInputType.text,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: 'Tirage (ex: 2 14 36 44 45 + 12)',
-              ),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
+
             Row(
               children: [
                 Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _compareDraw,
-                    icon: const Icon(Icons.search),
-                    label: const Text('Comparer'),
+                  child: TextField(
+                    controller: _ordreController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'N° d\'ordre',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
+                  child: TextField(
+                    controller: _dateController,
+                    decoration: const InputDecoration(
+                      labelText: 'Date (ex: 23/08/2026)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            TextField(
+              controller: _numerosController,
+              decoration: const InputDecoration(
+                labelText: '5 Numéros (ex: 12 34 26 15 18)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            TextField(
+              controller: _jokerController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Joker / 6ème chiffre (ex: 5)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _comparer,
+                    icon: const Icon(Icons.search),
+                    label: const Text('Comparer'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _addDraw,
+                    onPressed: _ajouterTirage,
                     icon: const Icon(Icons.add),
-                    label: const Text('Ajouter Direct'),
+                    label: const Text('Ajouter'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.green.shade100,
                     ),
@@ -264,72 +266,83 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            // Bouton pour afficher/masquer la base
-            OutlinedButton.icon(
-              onPressed: () {
-                setState(() {
-                  _showBase = !_showBase;
-                });
-              },
-              icon: Icon(_showBase ? Icons.visibility_off : Icons.list),
-              label: Text(_showBase ? 'Masquer Base' : 'Afficher Base'),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _resultText,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-            ),
-            if (_showBase) ...[
-              const Divider(height: 25),
-              Expanded(
-                child: _drawsList.isEmpty
-                    ? const Center(child: Text('Aucun tirage en base.'))
-                    : ListView.builder(
-                        itemCount: _drawsList.length,
-                        itemBuilder: (context, index) {
-                          final item = _drawsList[index];
-                          final id = item['id'];
-                          final displayIndex = _totalDraws - index;
+            const SizedBox(height: 24),
 
-                          return Card(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            child: ListTile(
-                              dense: true,
-                              leading: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.deepPurple.shade50,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  '#$displayIndex',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.deepPurple,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                              title: Text(
-                                item['numbers'] ?? '',
-                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                              ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete, color: Colors.redAccent, size: 20),
-                                onPressed: () => _deleteDraw(id as int),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+            if (_resultat.isNotEmpty) ...[
+              const Text(
+                'Résultats de la comparaison :',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-            ] else
-              const Spacer(),
+              const SizedBox(height: 8),
+              Text(
+                _resultat,
+                style: const TextStyle(fontSize: 15, height: 1.5),
+              ),
+            ]
           ],
         ),
       ),
+    );
+  }
+}
+
+class DatabaseScreen extends StatefulWidget {
+  final List<Tirage> tirages;
+  final Function(int id) onDelete;
+
+  const DatabaseScreen({
+    super.key,
+    required this.tirages,
+    required this.onDelete,
+  });
+
+  @override
+  State<DatabaseScreen> createState() => _DatabaseScreenState();
+}
+
+class _DatabaseScreenState extends State<DatabaseScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Base de Données (${widget.tirages.length})'),
+        backgroundColor: Colors.deepPurple.shade100,
+      ),
+      body: widget.tirages.isEmpty
+          ? const Center(child: Text('Aucun tirage en base'))
+          : ListView.builder(
+              itemCount: widget.tirages.length,
+              itemBuilder: (context, index) {
+                final item = widget.tirages[index];
+                return Card(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.deepPurple.shade50,
+                      child: Text(
+                        item.numeroOrdre != null ? '#${item.numeroOrdre}' : '${index + 1}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    title: Text(
+                      '${item.numeros.join(" - ")}  [Joker: ${item.joker}]',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text('Date: ${item.dateTirage}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () {
+                        if (item.id != null) {
+                          widget.onDelete(item.id!);
+                          setState(() {});
+                        }
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
