@@ -59,16 +59,15 @@ class _HomePageState extends State<HomePage> {
   Database? _database;
   bool _isLoading = false;
 
-  // Code jeu OPAP Joker = 5104 (Lotto = 1108)
-  final String opapGameId = '5104'; 
+  final String opapGameId = '5104'; // Joker OPAP
 
   @override
   void initState() {
     super.initState();
-    _initDatabase();
+    _initDatabaseAndSync();
   }
 
-  Future<void> _initDatabase() async {
+  Future<void> _initDatabaseAndSync() async {
     String databasesPath = await getDatabasesPath();
     String path = join(databasesPath, 'jokker_opap.db');
 
@@ -87,7 +86,9 @@ class _HomePageState extends State<HomePage> {
         ''');
       },
     );
-    _chargerTiragesLocal();
+
+    await _chargerTiragesLocal();
+    _synchroniserOpap();
   }
 
   Future<void> _chargerTiragesLocal() async {
@@ -114,14 +115,12 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  // Téléchargement direct depuis l'API OPAP
   Future<void> _synchroniserOpap() async {
     setState(() {
       _isLoading = true;
     });
 
     try {
-      // Récupération des 3180 derniers tirages
       final url = Uri.parse('https://api.opap.gr/draws/v3.0/$opapGameId/last-page/get-draws/3180');
       final response = await http.get(url);
 
@@ -129,73 +128,52 @@ class _HomePageState extends State<HomePage> {
         final data = json.decode(response.body);
         final List draws = data['content'] ?? data ?? [];
 
-        int ajoutes = 0;
         Batch batch = _database!.batch();
 
         for (var draw in draws) {
           int drawId = draw['drawId'] ?? 0;
           int drawNo = draw['drawNo'] ?? drawId;
 
-          // Conversion timestamp date
           int drawTime = draw['drawTime'] ?? 0;
-          String formattedDate = 'Aujourd\'hui';
+          String formattedDate = '';
           if (drawTime > 0) {
             DateTime dt = DateTime.fromMillisecondsSinceEpoch(drawTime);
             formattedDate = "${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}";
           }
 
-          // Numéros gagnants
           List winningList = draw['winningNumbers']['list'] ?? [];
           List bonusList = draw['winningNumbers']['bonus'] ?? [];
 
           if (winningList.length >= 5) {
-            int n1 = winningList[0];
-            int n2 = winningList[1];
-            int n3 = winningList[2];
-            int n4 = winningList[3];
-            int n5 = winningList[4];
-            int joker = bonusList.isNotEmpty ? bonusList[0] : 0;
-
             batch.insert(
               'tirages',
               {
                 'id': drawId,
                 'numero_ordre': drawNo,
                 'date_tirage': formattedDate,
-                'n1': n1,
-                'n2': n2,
-                'n3': n3,
-                'n4': n4,
-                'n5': n5,
-                'joker': joker,
+                'n1': winningList[0],
+                'n2': winningList[1],
+                'n3': winningList[2],
+                'n4': winningList[3],
+                'n5': winningList[4],
+                'joker': bonusList.isNotEmpty ? bonusList[0] : 0,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
-            ajoutes++;
           }
         }
 
         await batch.commit(noResult: true);
         await _chargerTiragesLocal();
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('OPAP Synchronisé : $ajoutes tirages mis à jour !')),
-          );
-        }
-      } else {
-        throw Exception('Erreur serveur OPAP: ${response.statusCode}');
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur de connexion OPAP : $e')),
-        );
-      }
+      debugPrint('Erreur OPAP: $e');
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -244,7 +222,7 @@ class _HomePageState extends State<HomePage> {
       _resultat = '• 3 numéros : $count3 fois\n'
           '• 4 numéros : $count4 fois\n'
           '• 5 numéros : $count5 fois\n'
-          '• 5 numéros + Joker (6 chiffres) : $count6WithJoker fois';
+          '• 5 numéros + Joker : $count6WithJoker fois';
     });
   }
 
@@ -330,7 +308,7 @@ class _HomePageState extends State<HomePage> {
                                   child: CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.sync, size: 18),
-                          label: Text(_isLoading ? 'Chargement...' : 'Sync OPAP'),
+                          label: Text(_isLoading ? 'Syncing...' : 'Sync OPAP'),
                         ),
                       ],
                     ),
@@ -469,7 +447,7 @@ class _DatabaseScreenState extends State<DatabaseScreen> {
         backgroundColor: Colors.deepPurple.shade100,
       ),
       body: widget.tirages.isEmpty
-          ? const Center(child: Text('Aucun tirage en base. Cliquez sur Sync OPAP.'))
+          ? const Center(child: Text('Chargement ou aucun tirage.'))
           : ListView.builder(
               itemCount: widget.tirages.length,
               itemBuilder: (context, index) {
