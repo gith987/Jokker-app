@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   runApp(const MyApp());
@@ -69,10 +69,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _initDatabaseAndSync() async {
     String databasesPath = await getDatabasesPath();
-    String path = join(databasesPath, 'jokker_opap.db');
+    String dbPath = p.join(databasesPath, 'jokker_opap.db');
 
     _database = await openDatabase(
-      path,
+      dbPath,
       version: 1,
       onCreate: (Database db, int version) async {
         await db.execute('''
