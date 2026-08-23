@@ -35,6 +35,7 @@ class JokkerHomePage extends StatefulWidget {
 class _JokkerHomePageState extends State<JokkerHomePage> {
   Database? _db;
   int _totalDraws = 0;
+  List<Map<String, dynamic>> _drawsList = [];
   final TextEditingController _controller = TextEditingController();
   String _resultText = 'Entrez un tirage et appuyez sur Comparer.';
 
@@ -61,23 +62,20 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
       },
     );
 
-    _updateDrawCount();
+    _refreshData();
   }
 
-  Future<void> _updateDrawCount() async {
+  Future<void> _refreshData() async {
     if (_db == null) return;
-    final count = Sqflite.firstIntValue(
-      await _db!.rawQuery('SELECT COUNT(*) FROM draws'),
-    );
+    final list = await _db!.query('draws', orderBy: 'id DESC');
     setState(() {
-      _totalDraws = count ?? 0;
+      _drawsList = list;
+      _totalDraws = list.length;
     });
   }
 
   Future<void> _importFile() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.any,
-    );
+    final result = await FilePicker.platform.pickFiles(type: FileType.any);
 
     if (result != null && result.files.single.path != null) {
       final file = File(result.files.single.path!);
@@ -92,15 +90,16 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
         }
       });
 
-      await _updateDrawCount();
+      await _refreshData();
       setState(() {
-        _resultText = 'Base mise à jour avec succès !';
+        _resultText = 'Base importée avec succès !';
       });
     }
   }
 
   List<int> _parseNumbers(String input) {
     final cleaned = input
+        .replaceAll('+', ' ')
         .replaceAll('-', ' ')
         .replaceAll(',', ' ')
         .replaceAll(';', ' ')
@@ -123,33 +122,50 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
 
     if (userNumbers.length < 5) {
       setState(() {
-        _resultText = 'Veuillez entrer au moins 5 numéros séparés par des espaces.';
+        _resultText = 'Veuillez entrer au moins 5 numéros (+ 1 Joker optionnel).';
       });
       return;
     }
 
-    final List<Map<String, dynamic>> maps = await _db!.query('draws');
+    final mainUserNumbers = userNumbers.sublist(0, 5);
+    final userJoker = userNumbers.length >= 6 ? userNumbers[5] : null;
+
     int matches3 = 0;
     int matches4 = 0;
     int matches5 = 0;
+    int jokerMatches = 0;
 
-    for (var row in maps) {
+    for (var row in _drawsList) {
       final dbNumbers = _parseNumbers(row['numbers'] as String);
-      final common = userNumbers.where((n) => dbNumbers.contains(n)).length;
+      if (dbNumbers.length < 5) continue;
+
+      final dbMain = dbNumbers.sublist(0, 5);
+      final common = mainUserNumbers.where((n) => dbMain.contains(n)).length;
 
       if (common == 3) matches3++;
       if (common == 4) matches4++;
       if (common >= 5) matches5++;
+
+      if (userJoker != null && dbNumbers.length >= 6) {
+        if (dbNumbers[5] == userJoker && common >= 3) {
+          jokerMatches++;
+        }
+      }
     }
 
     setState(() {
+      String jokerInfo = userJoker != null
+          ? '\n• Joker ($userJoker) trouvé avec 3+ numéros : $jokerMatches fois'
+          : '';
+
       if (matches3 == 0 && matches4 == 0 && matches5 == 0) {
         _resultText = 'Aucune correspondance avec au moins 3 chiffres en commun.';
       } else {
         _resultText = 'Résultats de la comparaison :\n'
             '• 3 numéros : $matches3 fois\n'
             '• 4 numéros : $matches4 fois\n'
-            '• 5 numéros : $matches5 fois';
+            '• 5 numéros : $matches5 fois'
+            '$jokerInfo';
       }
     });
   }
@@ -160,19 +176,25 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
     final userNumbers = _parseNumbers(_controller.text);
     if (userNumbers.length < 5) {
       setState(() {
-        _resultText = 'Veuillez entrer 5 numéros à ajouter.';
+        _resultText = 'Veuillez entrer au moins 5 numéros à ajouter.';
       });
       return;
     }
 
     final formattedText = userNumbers.join(' ');
     await _db!.insert('draws', {'numbers': formattedText});
-    await _updateDrawCount();
+    await _refreshData();
 
     setState(() {
-      _resultText = 'Tirage ajouté avec succès à la base !';
+      _resultText = 'Tirage ajouté directement à la base !';
       _controller.clear();
     });
+  }
+
+  Future<void> _deleteDraw(int id) async {
+    if (_db == null) return;
+    await _db!.delete('draws', where: 'id = ?', whereArgs: [id]);
+    await _refreshData();
   }
 
   @override
@@ -182,7 +204,7 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
         title: const Text('Jokker App'),
         backgroundColor: Colors.deepPurple.shade100,
       ),
-      body: SingleChildScrollView(
+      body: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
@@ -209,16 +231,16 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             TextField(
               controller: _controller,
-              keyboardType: TextInputType.text, // Clavier complet avec barre d'espace
+              keyboardType: TextInputType.text,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
-                labelText: 'Entrer un tirage (ex: 5 12 18 24 30)',
+                labelText: 'Tirage (ex: 2 14 36 44 45 + 12)',
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
@@ -228,12 +250,12 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                     label: const Text('Comparer'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: _addDraw,
                     icon: const Icon(Icons.add),
-                    label: const Text('Ajouter'),
+                    label: const Text('Ajouter Direct'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.green.shade100,
                     ),
@@ -241,11 +263,44 @@ class _JokkerHomePageState extends State<JokkerHomePage> {
                 ),
               ],
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 16),
             Text(
               _resultText,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+            ),
+            const Divider(height: 30),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Base de données des tirages :',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _drawsList.isEmpty
+                  ? const Center(child: Text('Aucun tirage en base.'))
+                  : ListView.builder(
+                      itemCount: _drawsList.length,
+                      itemBuilder: (context, index) {
+                        final item = _drawsList[index];
+                        return Card(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          child: ListTile(
+                            dense: true,
+                            title: Text(
+                              item['numbers'] ?? '',
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete, color: Colors.redAccent, size: 20),
+                              onPressed: () => _deleteDraw(item['id'] as int),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
